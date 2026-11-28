@@ -20,6 +20,10 @@ import javax.swing.*;
 import java.awt.image.BufferedImage;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @PluginDescriptor(
         name = "Chat Panel",
@@ -839,7 +843,37 @@ public class ChatPanelPlugin extends Plugin
 
     private String cleanString(String message)
     {
-        return message.replaceAll("CA_ID:\\d+\\|", "").replace("<br>", "\n").replace("<lt>", "<").replace("<gt>", ">").replace('\u00A0', ' ').replace("<at>", "@");
+        return fillMessageVariables(message).replaceAll("CA_ID:\\d+\\|", "").replace("<br>", "\n").replace("<lt>", "<").replace("<gt>", ">").replace('\u00A0', ' ').replace("<at>", "@");
+    }
+
+    /**
+     * Some messages, such as clan quest broadcasts, define values up front and refer to them later:
+     * {@code <str_quest_name_0=Fairytale I>Name has completed a quest: <str_quest_name_0>}.
+     * The game fills these in, so do the same. Tags without an underscore (col, img, ...) are left alone.
+     */
+    private static final Pattern MESSAGE_VARIABLE = Pattern.compile("<([A-Za-z]+_[A-Za-z0-9_]+)=([^>]*)>");
+
+    static String fillMessageVariables(String message)
+    {
+        if (message == null || message.indexOf('=') < 0)
+        {
+            return message;
+        }
+        Map<String, String> values = new LinkedHashMap<>();
+        Matcher matcher = MESSAGE_VARIABLE.matcher(message);
+        StringBuffer stripped = new StringBuffer();
+        while (matcher.find())
+        {
+            values.put(matcher.group(1), matcher.group(2));
+            matcher.appendReplacement(stripped, "");
+        }
+        matcher.appendTail(stripped);
+        String result = stripped.toString();
+        for (Map.Entry<String, String> value : values.entrySet())
+        {
+            result = result.replace("<" + value.getKey() + ">", value.getValue());
+        }
+        return result;
     }
 
     private String cleanDialogMessage(String message)
