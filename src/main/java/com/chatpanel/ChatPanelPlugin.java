@@ -130,6 +130,11 @@ public class ChatPanelPlugin extends Plugin
         String eventName = event.getType().name();
         String privateName = event.getName().replace("[", "").replace("]", "").replace('\u00A0', ' ').trim();
 
+        if (event.getType() == ChatMessageType.SPAM && config.matchGameFilter()
+                && client.getVarbitValue(net.runelite.api.gameval.VarbitID.GAME_FILTER) >= 1) {
+            return;
+        }
+
         switch (event.getType()) {
             case PUBLICCHAT:
             case MODCHAT:

@@ -1738,7 +1738,17 @@ public interface ChatPanelConfig extends Config {
         return false;
     }
 
-
+    @ConfigItem(
+            keyName = "matchGameFilter",
+            name = "In-Game Filter",
+            description = "Hide spam messages from Chat Panel that are being hidden by the in-game chat filter (e.g. 'You swing your pick at the rock.').",
+            section = highlightingSection,
+            position = 22
+    )
+    default boolean matchGameFilter()
+    {
+        return true;
+    }
 
     // Start of hidden entries
 
