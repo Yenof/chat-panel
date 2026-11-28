@@ -4,9 +4,12 @@ import com.google.inject.Provides;
 import net.runelite.api.*;
 import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.CommandExecuted;
 import net.runelite.api.events.HitsplatApplied;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ChatColorConfig;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -14,17 +17,19 @@ import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.util.ImageUtil;
+import net.runelite.client.util.Text;
 import net.runelite.client.events.ConfigChanged;
 import javax.inject.Inject;
 import javax.swing.*;
 import java.awt.image.BufferedImage;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
 
 @PluginDescriptor(
         name = "Chat Panel",
-        description = "Displays chat messages in a pop out window or the side panel",
-        tags = {"chat", "panel", "window", "messages", "font", "size", "style", "private", "accessibility", "copy", "pop out", "export", "custom", "combat", "text", "log"}
+        description = "Displays chat messages in a pop out window or the side panel, with a box to type and send chat",
+        tags = {"chat", "panel", "input", "type", "reply", "window", "messages", "font", "size", "style", "private", "accessibility", "copy", "pop out", "export", "custom", "combat", "text", "log"}
 )
 public class ChatPanelPlugin extends Plugin
 {
@@ -43,6 +48,10 @@ public class ChatPanelPlugin extends Plugin
     private PluginManager pluginManager;
     @Inject
     private ChatColorConfig chatColorConfig;
+    @Inject
+    private ClientThread clientThread;
+    @Inject
+    private EventBus eventBus;
     @Provides
     ChatPanelConfig provideConfig(ConfigManager configManager)
     {
@@ -52,7 +61,7 @@ public class ChatPanelPlugin extends Plugin
     @Override
     protected void startUp()
     {
-        chatPanelSidebar = new ChatPanelSidebar(config, client, chatColorConfig);
+        chatPanelSidebar = new ChatPanelSidebar(config, client, chatColorConfig, this::sendChat);
         if (!config.hideSidebarIcon()) {
             navBuilder();
         }
@@ -122,8 +131,48 @@ public class ChatPanelPlugin extends Plugin
             }
         }
     }
+
+    /**
+     * Sends text typed into the panel's input box, exactly as if it had been typed into the
+     * in-game chatbox on that channel. Only ever called when the player presses Enter.
+     */
+    private void sendChat(ChatInputBar.Channel channel, String target, String text) {
+        clientThread.invoke(() -> {
+            if (client.getGameState() != GameState.LOGGED_IN) {
+                return;
+            }
+            // ::commands are RuneLite/dev commands, never chat. Run them locally instead of broadcasting them.
+            if (text.startsWith("::")) {
+                String[] split = text.substring(2).trim().split(" ");
+                if (split.length > 0 && !split[0].isEmpty()) {
+                    eventBus.post(new CommandExecuted(split[0], Arrays.copyOfRange(split, 1, split.length)));
+                }
+                return;
+            }
+            // RuneLite blocks packets from scripts run by plugins unless the send opts in,
+            // the same way the client's own ChatInputManager does for player-typed chat.
+            if (channel == ChatInputBar.Channel.PRIVATE) {
+                client.createScriptEventBuilder(ScriptID.PRIVMSG, target, text)
+                        .build()
+                        .setCanSendPackets(true)
+                        .run();
+            } else {
+                client.createScriptEventBuilder(ScriptID.CHAT_SEND, text, channel.mode, channel.clanType, 0, -1)
+                        .build()
+                        .setCanSendPackets(true)
+                        .run();
+            }
+        });
+    }
+
     @Subscribe
     public void onChatMessage(ChatMessage event) {
+        if (event.getType() == ChatMessageType.PRIVATECHAT || event.getType() == ChatMessageType.MODPRIVATECHAT) {
+            String from = Text.removeTags(event.getName()).replace('\u00A0', ' ').trim();
+            if (!from.isEmpty()) {
+                chatPanelSidebar.setLastPmPartner(from);
+            }
+        }
         String cleanedName =  event.getName().replace('\u00A0', ' ');
         String cleanedMessage = event.getType() == ChatMessageType.DIALOG ? cleanDialogMessage(event.getMessage()) : cleanString(event.getMessage());
         String timestamp = getCurrentTimestamp();

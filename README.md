@@ -36,6 +36,8 @@ Adjustable Font sizes per tab. (Min size 5, max 200)
  
 ### <span style='color:rgb(220,138,0)'>General</span>
 
+"Chat Input Box" shows a text box under the tabs for typing chat. (More info in [Usage](#usage) section)
+
 "Odd Row Shading" tints alternating lines of chat for visibility. Negative entries darken, positive lighten.
 
 Line spacing adds space in between messages. (Max 10)
@@ -207,6 +209,13 @@ By using "Enable My Name Color" and "My Name Color" you can set a name color for
 
 
 ## Usage:
+
+Type in the Chat Input Box under the tabs and press Enter to send a message in game. The dropdown next to it picks the channel, and it follows the selected tab:
+- Public, Friends, and Clan tabs send to that channel. On the Clan tab the dropdown can be switched to Guest clan or Group (GIM).
+- The Private tab replies to whoever last sent you a PM, and split PM tabs always message that player.
+- Other tabs (All, Game, Combat, Custom) keep whichever channel was last chosen.
+
+The in-game `/`, `//`, `///`, and `////` prefixes also work for one-off messages. Up/Down arrows recall recent messages, Esc clears the box, and `::` commands run in RuneLite instead of being sent as chat. Popped out tabs get their own input box.
 
 Right-clicking on a tab shows additional options like "Pop Out", "Reset History", "Export Log", and "Search".
 
