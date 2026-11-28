@@ -715,6 +715,18 @@ public interface ChatPanelConfig extends Config {
     }
 
     @ConfigItem(
+            keyName = "matchGameFilter",
+            name = "Match In-Game Filter",
+            description = "Hide spam messages (e.g. 'You swing your pick at the rock.') in every tab while the in-game Game chat is set to Filtered or Off, like the game does.",
+            section = gameChatSection,
+            position = 4
+    )
+    default boolean matchGameFilter()
+    {
+        return true;
+    }
+
+    @ConfigItem(
             keyName = "allChatColor",
             name = "All Tab Text",
             description = "Configures the font color of the All tab.",
