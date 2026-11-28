@@ -20,6 +20,11 @@ import javax.swing.*;
 import java.awt.image.BufferedImage;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @PluginDescriptor(
         name = "Chat Panel",
@@ -839,7 +844,123 @@ public class ChatPanelPlugin extends Plugin
 
     private String cleanString(String message)
     {
-        return message.replaceAll("CA_ID:\\d+\\|", "").replace("<br>", "\n").replace("<lt>", "<").replace("<gt>", ">").replace('\u00A0', ' ').replace("<at>", "@");
+        return translateColourCodes(fillMessageVariables(message)).replaceAll("CA_ID:\\d+\\|", "").replace("<br>", "\n").replace("<lt>", "<").replace("<gt>", ">").replace('\u00A0', ' ').replace("<at>", "@");
+    }
+
+    /**
+     * Some messages define values and refer to them with placeholders, which the game fills in:
+     * <ul>
+     * <li>{@code <str_quest_name_0=Fairytale I>Name has completed a quest: <str_quest_name_0>}</li>
+     * <li>{@code Name received a drop: Bones<int_0=44> (<int_0:spacer> coins)} ({@code :spacer} adds thousands commas)</li>
+     * </ul>
+     * A name can be defined again later in the same message (drops of a stack define the amount, then the value),
+     * so each placeholder uses the latest definition before it. Tags without an underscore (col, img, ...) are left alone.
+     */
+    private static final Pattern MESSAGE_VARIABLE = Pattern.compile("<([A-Za-z]+_[A-Za-z0-9_]+)(?:=([^>]*)|:([A-Za-z0-9_]+))?>");
+
+    static String fillMessageVariables(String message)
+    {
+        if (message == null || message.indexOf('=') < 0)
+        {
+            return message;
+        }
+        // First definition of each name, for a placeholder that comes before its definition.
+        Map<String, String> firstValues = new HashMap<>();
+        Matcher matcher = MESSAGE_VARIABLE.matcher(message);
+        while (matcher.find())
+        {
+            if (matcher.group(2) != null)
+            {
+                firstValues.putIfAbsent(matcher.group(1), matcher.group(2));
+            }
+        }
+        if (firstValues.isEmpty())
+        {
+            return message;
+        }
+
+        Map<String, String> currentValues = new HashMap<>();
+        matcher.reset();
+        StringBuffer result = new StringBuffer();
+        while (matcher.find())
+        {
+            String name = matcher.group(1);
+            String replacement;
+            if (matcher.group(2) != null)
+            {
+                currentValues.put(name, matcher.group(2));
+                replacement = "";
+            }
+            else
+            {
+                String value = currentValues.getOrDefault(name, firstValues.get(name));
+                replacement = value == null ? matcher.group() : formatMessageVariable(value, matcher.group(3));
+            }
+            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    private static String formatMessageVariable(String value, String format)
+    {
+        if (format != null && format.startsWith("spacer"))
+        {
+            try
+            {
+                return String.format(Locale.ENGLISH, "%,d", Long.parseLong(value.trim()));
+            }
+            catch (NumberFormatException ignored)
+            {
+                // Not a whole number: show it as it is.
+            }
+        }
+        return value;
+    }
+
+    /**
+     * Colour codes the game swaps for colour tags, such as {@code @ach_comp@} in combat task messages.
+     * These are the game's colours for a transparent chatbox, which suit Chat Panel's dark background.
+     */
+    private static final Map<String, String> COLOUR_CODES = new HashMap<>();
+    static
+    {
+        String[][] codes = {
+            {"clr_col", "</col>"}, {"clr", "</col>"}, {"clr_u", ""}, {"clr_str", ""}, {"clr_shad", ""},
+            {"red", "ff0000"}, {"gre", "00ff00"}, {"blu", "0000ff"}, {"yel", "ffff00"}, {"cya", "00ffff"},
+            {"mag", "ff00ff"}, {"whi", "ffffff"}, {"bla", "000000"}, {"dre", "800000"}, {"dbl", "000080"},
+            {"dma", "800080"}, {"lre", "ff9040"}, {"or1", "ffb000"}, {"or2", "ff7000"}, {"or3", "ff3000"},
+            {"or4", "ff981f"}, {"gr1", "c0ff00"}, {"gr2", "80ff00"}, {"gr3", "40ff00"},
+            {"mes_hl_red", "ff3045"}, {"mes_hl_gre", "229628"}, {"mes_hl_pur", "a53fff"}, {"mes_hl_mag", "ff289d"},
+            {"mes_hl_blu", "3366ff"}, {"mes_hl_cya", "00e6e6"}, {"mes_hl_ora", "ff8e32"},
+            {"sail_txt", "0090bc"}, {"tblock_txt", "c356ef"},
+            {"tempoross_warn", "ff9e7a"}, {"tempoross_info", "98ffff"}, {"tempoross_win", "ff9fff"}, {"tempoross_default", "ff9e7a"},
+            {"sw_mes_red", "ff3232"}, {"sw_mes_blu", "3366ff"}, {"sw_mes_pur", "3366ff"},
+            {"q_mes", "0ab0ff"}, {"ap_mes", "008cff"}, {"league_task_comp", "0cc919"}, {"xmas_mes", "0cc919"},
+            {"ach_comp", "0cc919"}, {"hcm_wf", "a67c00"},
+        };
+        for (String[] code : codes)
+        {
+            COLOUR_CODES.put(code[0], code[1].startsWith("<") || code[1].isEmpty() ? code[1] : "<col=" + code[1] + ">");
+        }
+    }
+    private static final Pattern COLOUR_CODE = Pattern.compile("@([a-z][a-z0-9_]*)@");
+
+    /** Swaps game colour codes for colour tags. Codes this doesn't know are removed. Player chat writes @ as {@code <at>}, so it isn't affected. */
+    static String translateColourCodes(String message)
+    {
+        if (message == null || message.indexOf('@') < 0)
+        {
+            return message;
+        }
+        Matcher matcher = COLOUR_CODE.matcher(message);
+        StringBuffer result = new StringBuffer();
+        while (matcher.find())
+        {
+            matcher.appendReplacement(result, Matcher.quoteReplacement(COLOUR_CODES.getOrDefault(matcher.group(1), "")));
+        }
+        matcher.appendTail(result);
+        return result.toString();
     }
 
     private String cleanDialogMessage(String message)
