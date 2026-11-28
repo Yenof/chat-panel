@@ -224,6 +224,17 @@ public interface ChatPanelConfig extends Config {
     )
     String baseColorsSection = "baseColors";
 
+    @ConfigItem(
+            keyName = "showChatInput",
+            name = "Chat Input Box",
+            description = "Show a text box under the tabs to type into chat. The channel follows the selected tab (Public, Friends, Clan, Private / PM tabs) and can be changed with the dropdown.",
+            section = generalSection,
+            position = 0
+    )
+    default boolean showChatInput() {
+        return true;
+    }
+
     @Range(min = -100, max = 100)
     @ConfigItem(
             keyName = "chatColorOffset",

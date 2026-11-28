@@ -66,11 +66,18 @@ public class ChatPanelSidebar extends PluginPanel {
     private final Client client;
     @Inject
     private final ChatColorConfig chatColorConfig;
+    private final ChatInputBar.ChatSender chatSender;
+    private final JPanel chatContainer;
+    private final ChatInputBar inputBar;
+    private final List<ChatInputBar> popoutInputBars = new ArrayList<>();
+    /** Player who last sent us a PM; the Private tab's input replies to them. */
+    private volatile String lastPmPartner;
 
-    public ChatPanelSidebar(ChatPanelConfig config, Client client, ChatColorConfig chatColorConfig) {
+    public ChatPanelSidebar(ChatPanelConfig config, Client client, ChatColorConfig chatColorConfig, ChatInputBar.ChatSender chatSender) {
         this.config = config;
         this.client = client;
         this.chatColorConfig = chatColorConfig;
+        this.chatSender = chatSender;
         setLayout(new BorderLayout());
         popoutButton = new JButton("Pop out");
         popoutButton.addActionListener(e -> togglePopout());
@@ -97,7 +104,15 @@ public class ChatPanelSidebar extends PluginPanel {
         tabbedPane = new JTabbedPane();
         createTabs();
 
-        add(tabbedPane, BorderLayout.CENTER);
+        inputBar = new ChatInputBar(chatSender, () -> lastPmPartner);
+        inputBar.setVisible(config.showChatInput());
+        chatContainer = new JPanel(new BorderLayout());
+        chatContainer.add(tabbedPane, BorderLayout.CENTER);
+        chatContainer.add(inputBar, BorderLayout.SOUTH);
+        tabbedPane.addChangeListener(e -> followSelectedTab());
+        followSelectedTab();
+
+        add(chatContainer, BorderLayout.CENTER);
         updateChatStyles();
         updateFonts();
         tabbedPane.addMouseListener(new MouseAdapter() {
@@ -378,7 +393,29 @@ public class ChatPanelSidebar extends PluginPanel {
             popoutTab.dispose();
         }
         popoutTabs.clear();
+        popoutInputBars.clear();
         createTabs();
+        inputBar.setVisible(config.showChatInput());
+        followSelectedTab();
+        chatContainer.revalidate();
+    }
+
+    private void followSelectedTab() {
+        int i = tabbedPane.getSelectedIndex();
+        if (i < 0 || inputBar == null) {
+            return;
+        }
+        String title = tabbedPane.getTitleAt(i);
+        inputBar.followTab(title, privateChatTabs.containsKey(title));
+    }
+
+    /** Called from the plugin when someone PMs us, so "reply" in the Private tab goes to them. */
+    void setLastPmPartner(String name) {
+        lastPmPartner = name;
+        SwingUtilities.invokeLater(() -> {
+            inputBar.refreshPmLabel();
+            popoutInputBars.forEach(ChatInputBar::refreshPmLabel);
+        });
     }
 
 
@@ -480,7 +517,7 @@ public class ChatPanelSidebar extends PluginPanel {
                 }
             popoutFrame.dispose();
             addComponentsForSidePanel();
-            add(tabbedPane, BorderLayout.CENTER);
+            add(chatContainer, BorderLayout.CENTER);
             updateChatStyles();
             reloadPlugin();
         } else {
@@ -514,7 +551,7 @@ public class ChatPanelSidebar extends PluginPanel {
             }
 
             addComponentsForPopout();
-            popoutFrame.add(tabbedPane);
+            popoutFrame.add(chatContainer);
             popoutFrame.setMinimumSize(new Dimension(40, 10));
             popoutFrame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
             if (config.popoutAlwaysOnTop()) {
@@ -548,7 +585,7 @@ public class ChatPanelSidebar extends PluginPanel {
                             isPopout = false;
                             popoutFrame.dispose();
                             addComponentsForSidePanel();
-                            add(tabbedPane, BorderLayout.CENTER);
+                            add(chatContainer, BorderLayout.CENTER);
                             updateChatStyles();
                         }
                     } else {
@@ -557,7 +594,7 @@ public class ChatPanelSidebar extends PluginPanel {
                             popoutFrame.dispose();
                         }
                         addComponentsForSidePanel();
-                        add(tabbedPane, BorderLayout.CENTER);
+                        add(chatContainer, BorderLayout.CENTER);
                         updateChatStyles();
                     }
                 }
@@ -615,7 +652,19 @@ public class ChatPanelSidebar extends PluginPanel {
             popoutTabs.add(popoutTab);
             JScrollPane scrollPane = new JScrollPane(chatArea);
             scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-            popoutTab.add(scrollPane);
+            popoutTab.add(scrollPane, BorderLayout.CENTER);
+            if (config.showChatInput()) {
+                ChatInputBar tabInput = new ChatInputBar(chatSender, () -> lastPmPartner);
+                tabInput.followTab(tabTitle, privateChatTabs.containsKey(tabTitle));
+                popoutTab.add(tabInput, BorderLayout.SOUTH);
+                popoutInputBars.add(tabInput);
+                popoutTab.addWindowListener(new WindowAdapter() {
+                    @Override
+                    public void windowClosed(WindowEvent e) {
+                        popoutInputBars.remove(tabInput);
+                    }
+                });
+            }
             setCactus(config.popoutOpacity() / 100.0f);
             if (isPopout){
                 popoutTab.setLocationRelativeTo(popoutFrame);
