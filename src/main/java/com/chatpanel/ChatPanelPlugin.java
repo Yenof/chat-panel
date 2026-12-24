@@ -15,11 +15,16 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.util.ImageUtil;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.util.Text;
 import javax.inject.Inject;
 import javax.swing.*;
 import java.awt.image.BufferedImage;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @PluginDescriptor(
         name = "Chat Panel",
@@ -122,10 +127,98 @@ public class ChatPanelPlugin extends Plugin
             }
         }
     }
+
+
+    private static final Pattern INTEGER_PATTERN = Pattern.compile("<(?:int|long)_(\\d+)(?:=(-?\\d+)|:spacer)>");    private static final Pattern STRING_DEFINITION = Pattern.compile("<(str_[^=<>]+)=([^<>]*)>");
+    private static final Pattern STRING_REFERENCE = Pattern.compile("<(str_[^<>]+)>");
+    private String numberMatcher(String message)
+    {
+        Map<Integer, Long> integers = new HashMap<>();
+        Matcher matcher = INTEGER_PATTERN.matcher(message);
+        StringBuffer result = new StringBuffer();
+
+        while (matcher.find())
+        {
+            int index = Integer.parseInt(matcher.group(1));
+            String replacement = "";
+
+            if (matcher.group(2) != null)
+            {
+                integers.put(index, Long.parseLong(matcher.group(2)));
+            }
+            else
+            {
+                Long value = integers.get(index);
+                if (value != null)
+                {
+                    replacement = String.format("%,d", value);
+                }
+            }
+            matcher.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    private String matcher(String message) {
+        Map<String, String> strings = new HashMap<>();
+        Matcher matcher = STRING_DEFINITION.matcher(message);
+
+        while (matcher.find()) {
+            strings.put(matcher.group(1), matcher.group(2));
+        }
+        message = matcher.replaceAll("");
+        matcher = STRING_REFERENCE.matcher(message);
+        StringBuffer result = new StringBuffer();
+
+        while (matcher.find()) {
+            String value = strings.get(matcher.group(1));
+            if (value != null) {
+                matcher.appendReplacement(result, Matcher.quoteReplacement(value));
+            }
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    private String saveHighlights(String message) {
+        return message.replaceAll("<(img=\\d+|colNORMAL|colHIGHLIGHT)>", "CHAT_PANEL_$1");
+    }
+
+    private String restoreHighlights(String message) {
+        return message.replaceAll("CHAT_PANEL_(img=\\d+|colNORMAL|colHIGHLIGHT)", "<$1>");
+    }
+    private String cleanGameMessage(String message) {
+        return restoreHighlights(Text.removeTags(saveHighlights(message)));
+    }
     @Subscribe
     public void onChatMessage(ChatMessage event) {
-        String cleanedName =  event.getName().replace('\u00A0', ' ');
-        String cleanedMessage = event.getType() == ChatMessageType.DIALOG ? cleanDialogMessage(event.getMessage()) : cleanString(event.getMessage());
+        String discombobulatedMessage = client.macroExpand(cleanString(event.getMessage()));
+        String recombobulatedMessage = numberMatcher(discombobulatedMessage);
+        recombobulatedMessage = matcher(recombobulatedMessage);
+
+        String cleanedMessage;
+
+        if (event.getType() == ChatMessageType.DIALOG) {
+            cleanedMessage = cleanDialogMessage(recombobulatedMessage);
+        }
+        else if (event.getType() == ChatMessageType.GAMEMESSAGE
+                || event.getType() == ChatMessageType.CLAN_MESSAGE
+                || event.getType() == ChatMessageType.CLAN_GUEST_MESSAGE
+                || event.getType() == ChatMessageType.CLAN_GIM_MESSAGE
+                || event.getType() == ChatMessageType.ITEM_EXAMINE) {
+            cleanedMessage = cleanGameMessage(recombobulatedMessage);
+        }
+        else {
+            cleanedMessage = cleanString(recombobulatedMessage);
+        }
+
+        cleanedMessage = restoreHighlights(cleanedMessage);
+        cleanedMessage = cleanedMessage.replaceAll(
+                "IMAGE_TAG_(\\d+)", "<img=$1>"
+        );
+
+        String cleanedName = event.getName().replace('\u00A0', ' ');
         String timestamp = getCurrentTimestamp();
         String eventName = event.getType().name();
         String privateName = event.getName().replace("[", "").replace("]", "").replace('\u00A0', ' ').trim();
